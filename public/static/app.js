@@ -164,11 +164,36 @@ function downloadFile(filename, text, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/* A read can be abandoned and retried safely. A WRITE may already have reached
+   the server, so it gets a far longer leash and a carefully worded failure —
+   quietly retrying a sale would bill the shop twice. */
+const API_TIMEOUT_READ_MS = 15000;
+const API_TIMEOUT_WRITE_MS = 45000;
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...opts,
-  });
+  const isWrite = !!(opts.method && opts.method !== 'GET');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), isWrite ? API_TIMEOUT_WRITE_MS : API_TIMEOUT_READ_MS);
+  let res;
+  try {
+    res = await fetch(path, {
+      headers: { 'Content-Type': 'application/json' },
+      ...opts,
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    const timedOut = err && err.name === 'AbortError';
+    if (isWrite)
+      throw new Error(
+        (timedOut ? 'The network timed out while saving.' : 'Lost connection while saving.') +
+          ' Check whether it saved before entering it again.'
+      );
+    throw new Error(
+      (timedOut ? 'Network is slow — nothing loaded.' : 'No connection.') + ' Check your signal and retry.'
+    );
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith('/api/auth/')) {
     state.user = null;
@@ -203,6 +228,23 @@ async function loadParties() {
 
 /* ---------- modal helpers ---------- */
 
+/* iOS does not shrink the layout viewport when the keyboard opens, so a
+   bottom-aligned fixed overlay keeps its Save button *underneath* the keyboard
+   with no way to scroll to it. Mirror the visual viewport into CSS variables so
+   the modal only ever occupies the part of the screen you can actually see. */
+(function trackViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const apply = () => {
+    // how much of the screen the keyboard (and any browser chrome) is eating
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty('--app-kb', Math.round(kb) + 'px');
+  };
+  vv.addEventListener('resize', apply);
+  vv.addEventListener('scroll', apply);
+  apply();
+})();
+
 function openModal(title, bodyHtml, onSubmit) {
   const root = $('#modal-root');
   root.innerHTML = `
@@ -234,6 +276,14 @@ function openModal(title, bodyHtml, onSubmit) {
     }
   };
   addEyeToggles(root);
+  // the combo input does its own positioning; everything else just needs to be
+  // pulled clear of the keyboard once iOS has finished animating it in
+  $('form', root).addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!el.matches || !el.matches('input, select, textarea')) return;
+    if (el.classList.contains('combo-input')) return;
+    setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
+  });
   const first = $('input, select', root);
   if (first) first.focus();
   return { close };
@@ -3229,8 +3279,12 @@ async function render() {
       wireView();
     }
   } catch (err) {
+    // Leaving a stale screen up with no word of the failure is exactly what
+    // reads as "stuck" — always say something.
     if (!cached) {
       view.innerHTML = `<div class="empty">⚠️ ${esc(err.message)}<br/><button class="btn-small" onclick="render()">Retry</button></div>`;
+    } else if (viewKey() === key) {
+      toast(err.message, false);
     }
   }
 }

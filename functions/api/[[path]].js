@@ -406,6 +406,13 @@ const daysApart = (a, b) => {
   return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000)
 }
 
+/* '2026-07' -> ['2026-07-01', '2026-08-01'). A half-open range lets SQLite use
+   idx_*_date; substr(col,1,7) = ? cannot, and scans the whole table instead. */
+const monthRange = (month) => {
+  const [y, m] = String(month).split('-').map(Number)
+  return [`${month}-01`, m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`]
+}
+
 /**
  * Outstanding bills for one shop, with collections applied to the oldest
  * bills first (FIFO). Bills are due immediately; credit_days is only the
@@ -476,11 +483,11 @@ async function customerStatement(db, customerId, today) {
 
 async function listEntries(db, kind, month) {
   const { table, dateCol } = ENTRY_TABLES[kind]
-  const where = isMonth(month) ? `WHERE substr(${dateCol}, 1, 7) = ?` : ''
+  const where = isMonth(month) ? `WHERE ${dateCol} >= ? AND ${dateCol} < ?` : ''
   const stmt = db.prepare(
     `SELECT * FROM ${table} ${where} ORDER BY ${dateCol} DESC, id DESC LIMIT 500`
   )
-  const { results } = await (where ? stmt.bind(month) : stmt).all()
+  const { results } = await (where ? stmt.bind(...monthRange(month)) : stmt).all()
   return json(results)
 }
 
@@ -1029,31 +1036,31 @@ async function reportData(db, month) {
         .prepare(
           `SELECT COUNT(*) AS count, COALESCE(SUM(total_amount),0) AS total,
                   COALESCE(SUM(paid_amount),0) AS paid
-           FROM sales WHERE substr(sale_date,1,7) = ?`
+           FROM sales WHERE sale_date >= ? AND sale_date < ?`
         )
-        .bind(month)
+        .bind(...monthRange(month))
         .first(),
       db
         .prepare(
           `SELECT COUNT(*) AS count, COALESCE(SUM(total_amount),0) AS total,
                   COALESCE(SUM(paid_amount),0) AS paid
-           FROM purchases WHERE substr(purchase_date,1,7) = ?`
+           FROM purchases WHERE purchase_date >= ? AND purchase_date < ?`
         )
-        .bind(month)
+        .bind(...monthRange(month))
         .first(),
       db
         .prepare(
           `SELECT COUNT(*) AS count, COALESCE(SUM(amount),0) AS total
-           FROM expenses WHERE substr(expense_date,1,7) = ?`
+           FROM expenses WHERE expense_date >= ? AND expense_date < ?`
         )
-        .bind(month)
+        .bind(...monthRange(month))
         .first(),
       db
         .prepare(
           `SELECT category, SUM(amount) AS total FROM expenses
-           WHERE substr(expense_date,1,7) = ? GROUP BY category ORDER BY total DESC`
+           WHERE expense_date >= ? AND expense_date < ? GROUP BY category ORDER BY total DESC`
         )
-        .bind(month)
+        .bind(...monthRange(month))
         .all(),
       db
         .prepare(
@@ -1070,9 +1077,9 @@ async function reportData(db, month) {
       db
         .prepare(
           `SELECT sale_date AS d, SUM(total_amount) AS total FROM sales
-           WHERE substr(sale_date,1,7) = ? GROUP BY sale_date ORDER BY sale_date`
+           WHERE sale_date >= ? AND sale_date < ? GROUP BY sale_date ORDER BY sale_date`
         )
-        .bind(month)
+        .bind(...monthRange(month))
         .all(),
     ])
 
@@ -1747,8 +1754,8 @@ export async function onRequest(context) {
         trendData(db, month),
         balancesData(db),
         db
-          .prepare(`SELECT * FROM sales WHERE substr(sale_date,1,7) = ? ORDER BY sale_date DESC, id DESC LIMIT 500`)
-          .bind(month)
+          .prepare(`SELECT * FROM sales WHERE sale_date >= ? AND sale_date < ? ORDER BY sale_date DESC, id DESC LIMIT 500`)
+          .bind(...monthRange(month))
           .all()
           .then((r) => r.results),
         daylogData(db, daylogDate),

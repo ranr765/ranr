@@ -1087,3 +1087,130 @@ body.noauth .bottomnav { display: none; }
   .modal-overlay { align-items: center; }
   .modal { border-radius: 18px; }
 }
+
+/* ==========================================================================
+   v2 — keyboard-safe sheets + premium finish
+   Kept as an override layer at the end so the base rules above stay readable.
+   ========================================================================== */
+
+/* ---------- 1. modals must live inside the VISIBLE viewport ------------- */
+/* iOS does not shrink the layout viewport for the keyboard, so a bottom-
+   aligned fixed overlay puts its Save button underneath it, unreachable.
+   --app-vh / --app-vtop are kept in sync with visualViewport by app.js.    */
+
+.modal-overlay {
+  /* the backdrop still covers the whole screen; only the SHEET is lifted
+     clear of the keyboard, so nothing ever shows through undimmed */
+  padding-bottom: var(--app-kb, 0px);
+  background: rgba(23, 20, 15, .48);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.modal {
+  max-height: 100%;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -10px 48px rgba(23, 20, 15, .26);
+}
+
+/* Save stays pinned to the bottom of the sheet — always within thumb reach,
+   whatever the keyboard is covering. */
+.modal-body .btn-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 6px;
+  box-shadow: 0 -12px 18px -12px rgba(23, 20, 15, .35),
+              0 2px 10px -4px rgba(127, 29, 29, .55);
+}
+
+/* never let a focused field sit flush against the keyboard */
+.modal-body input,
+.modal-body select,
+.modal-body textarea { scroll-margin-bottom: 110px; scroll-margin-top: 76px; }
+
+/* ---------- 2. refined tokens ------------------------------------------ */
+
+:root {
+  color-scheme: light;
+  --ink: #17140f;
+  --muted: #6f675f;
+  --line: #e7e0d6;
+  --line-soft: #f1ebe2;
+  --bg: #f7f4ef;
+  --radius: 18px;
+  --shadow-1: 0 1px 2px rgba(23,20,15,.05), 0 2px 6px -2px rgba(23,20,15,.06);
+  --shadow-2: 0 2px 4px rgba(23,20,15,.05), 0 10px 28px -14px rgba(23,20,15,.22);
+  --ring: 0 0 0 3.5px rgba(185,28,28,.13);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui,
+               'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -.01em;
+  padding-bottom: calc(78px + env(safe-area-inset-bottom));
+}
+
+/* Money lines up column-on-column — the clearest single cue that a ledger
+   is built properly rather than thrown together. */
+.row-amount, .pl-line b, .bar-val, .chart-val, .hero-amount, .stat-val,
+.glance-val, .li-rate, .li-amt, input[type="number"], .money {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ---------- 3. surfaces ------------------------------------------------- */
+
+.card {
+  border-color: var(--line-soft);
+  box-shadow: var(--shadow-1);
+}
+.card h3 { font-weight: 650; letter-spacing: -.015em; }
+
+.topbar {
+  padding-top: calc(14px + env(safe-area-inset-top));
+  box-shadow: 0 1px 0 rgba(23,20,15,.06), 0 10px 28px -20px rgba(127,29,29,.75);
+}
+.brand-name { letter-spacing: -.01em; }
+
+.bottomnav {
+  background: rgba(255,255,255,.88);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border-top: 1px solid var(--line-soft);
+  box-shadow: 0 -8px 28px -22px rgba(23,20,15,.65);
+}
+.nav-btn { transition: color .15s ease; }
+.nav-ico { transition: transform .18s cubic-bezier(.34,1.56,.64,1), background .18s ease; }
+.nav-btn:active .nav-ico { transform: scale(.9); }
+.nav-btn.active .nav-ico { transform: translateY(-1px); }
+
+/* ---------- 4. controls ------------------------------------------------- */
+
+.btn-primary {
+  border-radius: 14px;
+  letter-spacing: .005em;
+  box-shadow: 0 1px 2px rgba(127,29,29,.28), 0 8px 18px -10px rgba(127,29,29,.6);
+  transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+}
+.btn-primary:active { transform: translateY(1px) scale(.995); filter: brightness(.96) saturate(1.06); }
+.btn-primary:disabled { opacity: .55; box-shadow: none; transform: none; }
+
+.modal-body input, .modal-body select, .modal-body textarea {
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.modal-body input:focus, .modal-body select:focus, .modal-body textarea:focus {
+  box-shadow: var(--ring);
+}
+
+.row { transition: background .15s ease; }
+.row:active { background: var(--line-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

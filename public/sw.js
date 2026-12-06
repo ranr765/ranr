@@ -3,7 +3,11 @@
    2. Caching so the app SHELL (app.js, css, logo, fonts) loads instantly on
       repeat opens, while business data (/api/*) is always fetched fresh. */
 
-const CACHE = 'ss-shell-v2'
+const CACHE = 'ss-shell-v3'
+
+/* How long to wait for the network before falling back to the cached shell.
+   Without this the app simply hangs on a weak signal instead of opening. */
+const NAV_TIMEOUT_MS = 2500
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -27,17 +31,31 @@ self.addEventListener('fetch', (event) => {
   // business data: always live, never cached
   if (url.pathname.startsWith('/api/')) return
 
-  // the page itself: network-first so new deploys show up immediately,
-  // fall back to cache when offline
+  // the page itself: try the network so new deploys show up immediately, but
+  // never wait on it indefinitely — on a slow connection serve the cached
+  // shell at once and let the fresh copy land in the cache for the next open.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((c) => c.put(req, copy))
-          return res
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match('/')))
+      (async () => {
+        const network = fetch(req)
+          .then((res) => {
+            if (res && res.status === 200) {
+              const copy = res.clone()
+              caches.open(CACHE).then((c) => c.put(req, copy))
+            }
+            return res
+          })
+          .catch(() => null)
+
+        const cached = (await caches.match(req)) || (await caches.match('/'))
+        if (!cached) return (await network) || Response.error()
+
+        const winner = await Promise.race([
+          network,
+          new Promise((resolve) => setTimeout(() => resolve(null), NAV_TIMEOUT_MS)),
+        ])
+        return winner || cached
+      })()
     )
     return
   }
